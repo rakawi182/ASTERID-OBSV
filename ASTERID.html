@@ -3068,7 +3068,7 @@ mp=s=>({ready:['g','LOADED'],busy:['a','LOADING…'],fail:['r','FAILED'],idle:['
 let sel=null,sig='',D=[];
 function read(){const T=window.ASTERID_TOPO||{},o=[];let t=Date.now();try{t=SM.S.t}catch(e){}
 const mj=t/864e5+40587,ok=mj<=61721;o.push(['EOP',ok?'g':'r',ok?'IN TABLE · MJD '+mj.toFixed(1):'BEYOND TABLE EDGE (MJD 61721) · values held']);
-for(const[n,k]of[['GPT3','G3'],['OPOLE','OP'],['OTL','OT']]){const O=T[k],[c,l]=mp(O&&O.st);o.push([n,c,l+(O&&O.src?' · '+O.src:'')+(O&&O.err&&O.st==='fail'?' · '+O.err:'')])}
+for(const[n,k]of[['GPT3','G3'],['OPOLE','OP'],['OTL','OT']]){const O=T[k];let[c,l]=mp(O&&O.st);if(n==='GPT3'&&O&&O.st==='idle'&&T.SITE&&T.SITE.gpt3&&T.ecSel&&T.gpt3){try{if(T.ecSel(T.gpt3(mj,T.HELL),mj).src!=='ECMWF'){c='g';l='IN USE · ECMWF not available'}}catch(_x){}}o.push([n,c,l+(O&&O.src?' · '+O.src:'')+(O&&O.err&&O.st==='fail'?' · '+O.err:'')])}
 {const V=window.ASTERID_VSOP;if(V)for(const k of V.AV){const O=V.ST[k],[c2,l2]=mp(O.st);o.push(['VSOP '+V.NM[k].slice(0,3).toUpperCase(),c2,l2+(O.src?' \u00b7 '+O.src:'')+(O.err&&O.st==='fail'?' \u00b7 '+O.err:'')])}}
 const E=T.EC||(window.__ECX&&window.__ECX.EC);let c='x',l='IDLE';
 if(E){if(!E.on){l='OFF'}else{const s=String(E.st||'idle');l=s.toUpperCase();c=/^(live|cache|file)/.test(s)?'g':(s==='offline cache'||s==='fetching')?'a':s==='unavailable'?'r':'x'}}
