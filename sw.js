@@ -1,19 +1,19 @@
 /* Service worker — ASTERID
  *
- * Berkas aplikasi yang besar TIDAK ikut precache saat install (supaya Chrome cepat menganggap situs siap dipasang);
- * ia diunduh ke cache segera setelah aktif dan pada pembukaan berikutnya.
+ * Strategi: "cache saja bila sudah ada". Berkas yang sudah tersimpan TIDAK diperiksa ulang ke server,
+ * jadi membuka aplikasi tidak memakai data (kecuali pemeriksaan kecil sw.js oleh browser).
  *
- * Strategi: "cache dulu, perbarui di latar belakang".
- *  - Setelah dibuka sekali, aplikasi berjalan offline.
- *  - Setiap kali dibuka, salinan di cache disajikan langsung, lalu diperiksa ulang ke server
- *    (permintaan bersyarat/ETag: bila tidak berubah, hampir tanpa data). Versi baru yang
- *    ditemukan dipakai pada pembukaan berikutnya.
- *
- * SAAT MENGUNGGAH VERSI BARU DENGAN NAMA BERKAS BERBEDA, ubah nama berkas di TIGA tempat:
- *   1) APP_FILE di bawah ini   2) index.html (konstanta APP_FILE)   3) tidak perlu mengubah manifest.
- * Bila nama berkas HTML tetap sama, tidak ada yang perlu diubah.
+ * SAAT MENGUNGGAH VERSI BARU:
+ *  - ASTERID.html berubah : naikkan APP_VERSION.
+ *  - data_live.js berubah : naikkan LIVE_VERSION (ASTERID.html tidak diunduh ulang).
+ *  - berkas .bin berubah  : beri nama baru (mis. gpt3_2.bin) dan ubah di DATA serta di aplikasi.
+ *  - nama berkas HTML berubah : ubah APP_FILE di sini dan di index.html.
+ * Jangan ubah nama CACHE: itu membuat semua berkas diunduh ulang.
  */
 const APP_FILE = 'ASTERID.html';
+const APP_VERSION = '4';       // naikkan setiap kali ASTERID.html diperbarui
+const LIVE_VERSION = '202612171227';      // naikkan setiap kali data_live.js (EOP, ESMGFZ) diperbarui
+const LIVE_FILE = 'data_live.js';
 const PREFIX = 'asterid-';          // hanya cache berawalan ini yang dikelola/dihapus oleh SW ini
 const CACHE = PREFIX + 'v1';
 const DATA = ['gpt3_1.bin', 'opole_0p5.bin', 'otl_fes2014b_1.bin', 'apl_rp_1.bin', 'vsop2013_mercury.bin', 'vsop2013_venus.bin', 'vsop2013_mars.bin', 'vsop2013_jupiter.bin', 'vsop2013_saturn.bin', 'vsop2013_uranus.bin', 'vsop2013_neptune.bin'];   // data yang dimuat aplikasi sesuai kebutuhan (grid GPT3 global, koefisien ocean pole tide global, grid ocean tide loading FES2014b, grid atmospheric pressure loading Ray & Ponte, deret VSOP2013 penuh untuk Merkurius, Venus, Mars, Jupiter, Saturn, Uranus, dan Neptunus; di luar 500–2498 CE ketujuhnya wajib karena tidak ada cadangan IPS2000); ikut disimpan agar tetap bisa offline
@@ -26,10 +26,33 @@ const CORE = [            // berkas kecil: dipasang saat install agar service wo
   'favicon.svg'
 ];
 
+// Bila salinan yang tersimpan berasal dari versi lama, ambil yang baru.
+// Semua diunduh dulu, baru disimpan; bila gagal, install dibatalkan dan salinan lama tetap dipakai.
+function updateApp(cache) {
+  var list = [[APP_FILE, APP_VERSION, 'asterid-app-version'], [LIVE_FILE, LIVE_VERSION, 'asterid-live-version']];
+  return cache.match(APP_FILE).then(function (installed) {
+    return Promise.all(list.map(function (x) {
+      if (!installed) return;          // pemasangan baru: ditangani precacheApp()
+      return Promise.all([cache.match(x[0]), cache.match(x[2]).then(function (m) { return m ? m.text() : ''; })]).then(function (r) {
+        if (r[0] && r[1] === x[1]) return;
+        return fetch(new Request(x[0]), { cache: 'no-cache' }).then(function (res) {
+          if (res.status !== 200) throw new Error('gagal memperbarui ' + x[0]);
+          return [x[0], res];
+        });
+      });
+    })).then(function (got) {
+      return Promise.all(got.filter(Boolean).map(function (g) { return cache.put(g[0], g[1]); }));
+    }).then(function () {
+      return Promise.all(list.map(function (x) { return cache.put(x[2], new Response(x[1])); }));
+    });
+  });
+}
+
 self.addEventListener('install', function (e) {
   e.waitUntil(
     caches.open(CACHE).then(function (c) {
-      return Promise.all(CORE.map(function (u) { return c.add(new Request(u, { cache: 'reload' })).catch(function () {}); }));
+      return Promise.all(CORE.map(function (u) { return c.add(new Request(u, { cache: 'reload' })).catch(function () {}); }))
+        .then(function () { return updateApp(c); });
     }).then(function () { return self.skipWaiting(); })
   );
 });
@@ -57,7 +80,7 @@ function precacheApp() {
     return cache.match(APP_FILE).then(function (hit) {
       return hit || refresh(cache, new Request(APP_FILE));
     }).then(function () {
-      return Promise.all(DATA.map(function (u) {
+      return Promise.all([LIVE_FILE].concat(DATA).map(function (u) {
         return cache.match(u).then(function (hit) { return hit || refresh(cache, new Request(u)); }).catch(function () {});
       }));
     });
@@ -82,11 +105,7 @@ self.addEventListener('fetch', function (e) {
   e.respondWith(
     caches.open(CACHE).then(function (cache) {
       return cache.match(key).then(function (hit) {
-        if (hit) {
-          e.waitUntil(refresh(cache, key).catch(function () {}));
-          return hit;
-        }
-        return refresh(cache, key);
+        return hit || refresh(cache, key);   // tidak ada pemeriksaan ulang di latar belakang
       });
     }).catch(function () { return fetch(req); })
   );

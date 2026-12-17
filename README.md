@@ -10,7 +10,7 @@
 
 ## Ringkasan
 
-ASTERID adalah aplikasi web satu berkas (`ASTERID.html`) untuk perhitungan astronomi posisi dan eclipse. Seluruh series dan data tertanam di dalam berkas, sehingga aplikasi berjalan offline, dan setiap hasil dapat diuji langsung di halaman lewat **Ephemeris Audit** terhadap test vectors dari publikasi.
+ASTERID adalah aplikasi web (`ASTERID.html` dan `data_live.js`) untuk perhitungan astronomi posisi dan eclipse. Series tertanam di dalam HTML, data EOP dan loading ada di `data_live.js`, sehingga aplikasi berjalan offline, dan setiap hasil dapat diuji langsung di halaman lewat **Ephemeris Audit** terhadap test vectors dari publikasi.
 
 ## Fitur
 
@@ -50,15 +50,15 @@ Kontrol waktu simulasi (maju/mundur, kecepatan, lunar phase, eclipse, perigee/ap
 | **Constellations** | Batas rasi IAU (Delporte 1930, tabel Roman 1987) pada posisi yang diprecess ke B1875.0 |
 | **Precession–nutation** | IAU 2006/2000A (setara `iauNut06a` SOFA) |
 | **ΔT** | Spline Morrison dkk. (2021, Addendum 2020) untuk −720…1955 (ramp halus ke C01 pada 1950–1956), IERS EOP C01 UT1−TAI untuk 1956–1972, tabel IERS/USNO dari 1972, lalu parabola jangka panjang di luar tabel |
-| **EOP** | Series IERS 20 C04 dan Bulletin A, tertanam di dalam berkas |
-| **Non-tidal loading** | ESMGFZ (NTAL, NTOL, HYDL, SLEL): analisis 2024-01-01…2026-11-19, lalu prakiraan sampai 2026-11-29 (diberi label di tab TOPOCENTRIC) |
+| **EOP** | Series IERS 20 C04 dan Bulletin A, di `data_live.js` |
+| **Non-tidal loading** | ESMGFZ (NTAL, NTOL, HYDL, SLEL), analisis dan prakiraan di `data_live.js`; rentang tanggalnya ditampilkan di tab TOPOCENTRIC |
 
 ## Cara memakai
 
-1. Buka <https://rakawi182.github.io/ASTERID-OBSV/> di browser, **atau** unduh `ASTERID.html` dan buka langsung di browser (Chrome, Firefox, Edge, dan sebagainya).
+1. Buka <https://rakawi182.github.io/ASTERID-OBSV/> di browser, **atau** unduh `ASTERID.html` dan `data_live.js` ke satu folder lalu buka `ASTERID.html`.
 2. Aplikasi hampir seluruhnya berjalan **offline** karena semua data dan series sudah tertanam. Pengecualiannya adalah **real-time meteorology** (ECMWF IFS HRES melalui [Open-Meteo](https://open-meteo.com)) yang membutuhkan internet. Hasilnya disimpan di `localStorage` hingga 6 jam. Lokasi HUD lain di dalam area DEM dan XGM mengambil permintaannya sendiri (empat lokasi terakhir disimpan). Tanpa data itu, aplikasi memakai model GPT3.
 
-Ukuran berkas sekitar 25 MB (24,8 MiB) karena seluruh series ephemeris dan data tertanam; sebagian disimpan dengan lossless compression. Pemuatan pertama lewat data seluler cukup berat.
+`ASTERID.html` sekitar 24 MiB dan `data_live.js` sekitar 1 MiB. Pemuatan pertama lewat data seluler cukup berat.
 
 Satu data tidak tertanam: **`gpt3_1.bin`** (1,8 MiB), grid GPT3 global (1° × 1°) untuk refraction di lokasi HUD di luar stasiun. Berkas ini diletakkan di folder yang sama dengan `ASTERID.html` dan dimuat saat dibutuhkan, sehingga `ASTERID.html` tetap di bawah batas unggah browser GitHub (25 MiB). Dibuka lewat `file://`, browser memblokir pemuatan otomatis; pilih `gpt3_1.bin` dengan tombol **LOAD gpt3_1.bin** di tab PLANETS, atau pakai **`ASTERID_full.html`** dari halaman Releases (±33 MiB, satu berkas yang sudah memuat grid itu). Tanpa grid, aplikasi memakai standard refraction dan banner menyebutkannya. Dengan cara yang sama, **`opole_0p5.bin`** (2,0 MiB) membawa koefisien ocean pole tide loading global (Desai 2002, 0,5° × 0,5°) untuk lokasi HUD di luar stasiun (tombol **LOAD opole_0p5.bin**), dan **`otl_fes2014b_1.bin`** (1,5 MiB) membawa grid ocean tide loading global dari FES2014b (harmonik bola derajat 100, 11 gelombang utama, 1° × 1°; tombol **LOAD otl_fes2014b_1.bin**); **`apl_rp_1.bin`** (0,8 MiB) membawa grid atmospheric pressure loading global gelombang S1/S2 dan turunannya (Ray & Ponte 2003, load Love number Gegout, 1° × 1°; tombol **LOAD apl_rp_1.bin**); **`vsop2013_mercury.bin`** (3,3 MiB), **`vsop2013_venus.bin`** (3,5 MiB), **`vsop2013_mars.bin`** (4,3 MiB), **`vsop2013_jupiter.bin`** (3,7 MiB), **`vsop2013_saturn.bin`** (4,0 MiB), **`vsop2013_uranus.bin`** (3,8 MiB), dan **`vsop2013_neptune.bin`** (3,8 MiB) membawa deret VSOP2013 penuh untuk ketujuh planet (Merkurius sampai Neptunus) (Simon dkk. 2013; tombol **LOAD vsop2013_mercury.bin**, **LOAD vsop2013_venus.bin**, **LOAD vsop2013_mars.bin**, **LOAD vsop2013_jupiter.bin**, **LOAD vsop2013_saturn.bin**, **LOAD vsop2013_uranus.bin**, dan **LOAD vsop2013_neptune.bin**; tanpa berkas itu planet bersangkutan memakai IPS2000 dan baris LED **VSOP MER**, **VSOP VEN**, **VSOP MAR**, **VSOP JUP**, **VSOP SAT**, **VSOP URA**, dan **VSOP NEP** menunjukkan statusnya). `ASTERID_full.html` memuat keempat grid itu. Pembaca VSOP2013 juga menerima salinan tertanam lewat `window.__VSOP_B64 = {mercury: '…', venus: '…', mars: '…', jupiter: '…', saturn: '…', uranus: '…', neptune: '…'}`, tetapi `build_full.py` belum menanamnya.
 
@@ -66,28 +66,25 @@ Satu data tidak tertanam: **`gpt3_1.bin`** (1,8 MiB), grid GPT3 global (1° × 1
 
 1. Buka <https://rakawi182.github.io/ASTERID-OBSV/> di Chrome (Android) atau Safari (iPhone), lalu tunggu hingga halaman terbuka penuh.
 2. Chrome: menu ⋮ → **Pasang aplikasi** / **Tambahkan ke layar utama**. Safari: **Bagikan** → **Tambah ke Layar Utama**.
-3. Setelah dibuka sekali, aplikasi berjalan offline. Setiap kali dibuka, versi terbaru diperiksa di background dan dipakai pada pembukaan berikutnya.
+3. Setelah dibuka sekali, aplikasi berjalan offline dan berkas tersimpan tidak diunduh ulang. Versi baru diambil hanya bila `APP_VERSION` (HTML) atau `LIVE_VERSION` (data) di `sw.js` dinaikkan.
 
 Untuk mengaktifkan GitHub Pages: **Settings → Pages → Deploy from a branch → main / (root)**. Jika berkas HTML diganti namanya, ubah `APP_FILE` di `sw.js` dan `index.html`.
 
-## Memperbarui data tertanam
+## Memperbarui data
 
-Skrip `update_asterid_data.py` (Python 3 dan NumPy) memperbarui series **EOP IERS** dan grid **ESMGFZ** loading di dalam `ASTERID.html` tanpa membangun ulang aplikasi. Contoh:
+EOP IERS dan ESMGFZ loading ada di `data_live.js`, sehingga update data tidak mengubah `ASTERID.html`. Butuh Python 3, NumPy, dan `split_asterid.py` di folder yang sama.
+
+Cara termudah: letakkan berkas data baru di satu folder bersama `ASTERID.html`, `data_live.js`, `sw.js`, dan ketiga skrip, lalu jalankan `run_asterid_update.py`. Unggah isi folder `hasil/`, lalu salin kembali ke folder kerja. Versi di `sw.js` dinaikkan otomatis.
+
+Manual:
 
 ```bash
-# C04 dan Bulletin A baru
-python3 update_asterid_data.py ASTERID.html --c04 EOP_20u24_C04_one_file_1962-now.txt --bulletin bulletina-xxxix-043.txt
-
-# hanya Bulletin A mingguan
 python3 update_asterid_data.py ASTERID.html --bulletin bulletina-xxxix-044.txt
-
-# hanya C04
-python3 update_asterid_data.py ASTERID.html --c04 EOP_20u24_C04_one_file_1962-now.txt
 ```
 
-Opsi yang berguna: `--out BERKAS` (menulis ke berkas lain, disarankan agar berkas lama menjadi backup), `--dry-run` (hanya melaporkan), `--force`, `--ntal/--ntol/--hydl/--slel` untuk berkas CSV ESMGFZ analisis, dan `--ntal-fc/--ntol-fc/--hydl-fc/--slel-fc` untuk CSV prakiraan (mis. `*_324F_pointsubset.csv`). CSV analisis menggantikan sampel prakiraan yang dicakupnya; CSV prakiraan menggantikan seluruh bagian prakiraan. Perbarui prakiraan dengan analisis begitu ESMGFZ menerbitkannya. Rincian lengkap ada di docstring pada bagian atas skrip.
+Cara manual menimpa `data_live.js` di tempat; naikkan sendiri `LIVE_VERSION` di `sw.js`. Opsi lain dijelaskan di docstring skrip.
 
-Sumber berkas IERS: <https://hpiers.obspm.fr/eoppc/eop/eopc04/> dan <https://datacenter.iers.org/eop.php> (C04), serta <https://datacenter.iers.org/eop.php> dan <https://maia.usno.navy.mil> (Bulletin A). Setelah pembaruan, unggah ulang `ASTERID.html` ke repositori agar versi online ikut berubah.
+Sumber berkas IERS: <https://hpiers.obspm.fr/eoppc/eop/eopc04/>, <https://datacenter.iers.org/eop.php>, dan <https://maia.usno.navy.mil>.
 
 ## Akurasi dan keterbatasan
 
@@ -127,7 +124,10 @@ Aplikasi ini adalah alat bantu penelitian. Untuk publikasi, verifikasi hasil kun
 
 ```
 .
-├── ASTERID.html              # aplikasi (satu berkas)
+├── ASTERID.html              # aplikasi
+├── data_live.js              # EOP IERS dan ESMGFZ loading
+├── split_asterid.py          # pisah/gabung data_live.js
+├── run_asterid_update.py     # pembaruan otomatis
 ├── gpt3_1.bin                # grid GPT3 global untuk refraction di luar stasiun (dimuat sesuai kebutuhan)
 ├── opole_0p5.bin             # koefisien ocean pole tide loading global (Desai 2002, 0,5°) untuk lokasi di luar stasiun (dimuat sesuai kebutuhan)
 ├── otl_fes2014b_1.bin        # grid ocean tide loading global (FES2014b, derajat 100, 1°) untuk lokasi di luar stasiun (dimuat sesuai kebutuhan)
