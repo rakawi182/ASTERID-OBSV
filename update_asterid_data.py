@@ -10,21 +10,34 @@ Options:
   --out FILE      write to FILE instead of overwriting the input (recommended: keep the old file as a backup)
   --start DATE    first day of the embedded EOP table, YYYY-MM-DD or MJD. Default: the first day already in the file, so the
                   table never shrinks. The full IERS 20C04 series begins on 1962-01-01 (MJD 37665).
+  --split         write ASTERID.html + data_live.js (automatic when the input is already split)
   --dry-run       parse and report everything, write nothing
   --force         accept a C04 file that ends before the C04 data already embedded (normally an error)
-  --ntal/--ntol/--hydl/--slel   ESMGFZ loading CSV files (see the ESMGFZ block below)
+  --ntal/--ntol/--hydl/--slel            ESMGFZ loading CSV files, analysis (final) series
+  --ntal-fc/--ntol-fc/--hydl-fc/--slel-fc  ESMGFZ loading CSV files, forecast (e.g. *_2026_324F_pointsubset.csv)
 
 Rules: the embedded table is daily and gap-free. IERS 20C04 (final) ends at the C04 file's last day; Bulletin A adds rapid
 (observed) values up to its last observation and predictions beyond. Days in the file that are newer than a new C04 file are kept
 when no new Bulletin A is given.
+
+ESMGFZ loading: each series is stored as analysis samples, then (optionally) forecast samples on the same grid. NTD keeps 'fc'
+(first forecast sample) and 'fb' (last analysis sample, equal to 'fc' when the two are contiguous); the page labels each value by
+source from them. An analysis CSV extends the analysis and replaces any forecast samples it covers (it must be contiguous with the
+embedded analysis). A forecast CSV replaces the whole forecast part; samples at or before the analysis end are ignored, and a gap
+between the analysis end and the first forecast sample is bridged linearly (flagged in the page). Replace forecasts with analysis
+as soon as ESMGFZ publishes it, e.g.:
+  python3 update_asterid_data.py ASTERID.html --out ASTERID_new.html \\
+      --ntal ESMGFZ_NTAL_..._2026_pointsubset.csv --ntal-fc ESMGFZ_NTAL_..._2026_324F_pointsubset.csv   (same for ntol, hydl, slel)
 """
 import argparse,base64,csv,datetime,json,re,sys,zlib
 import numpy as np
+import split_asterid
 ap=argparse.ArgumentParser(description='Update the data embedded in ASTERID.html (see the module docstring).')
-ap.add_argument('html');ap.add_argument('--out');ap.add_argument('--c04');ap.add_argument('--bulletin');ap.add_argument('--start');ap.add_argument('--dry-run',action='store_true');ap.add_argument('--force',action='store_true')
-for k in('ntal','ntol','hydl','slel'):ap.add_argument('--'+k)
+ap.add_argument('html');ap.add_argument('--out');ap.add_argument('--c04');ap.add_argument('--bulletin');ap.add_argument('--start');ap.add_argument('--dry-run',action='store_true');ap.add_argument('--force',action='store_true');ap.add_argument('--split',action='store_true')
+for k in('ntal','ntol','hydl','slel'):ap.add_argument('--'+k);ap.add_argument('--'+k+'-fc',dest=k+'_fc')
 a=ap.parse_args();out=a.out or a.html
-s=open(a.html,encoding='utf-8').read()
+slim=split_asterid.is_slim(open(a.html,encoding='utf-8').read())
+s=split_asterid.read(a.html)   # bila sudah dipisah, data_live.js digabung dulu di memori
 def mjd_of(t):return (datetime.datetime.strptime(t,'%Y-%m-%dT%H:%M:%SZ')-datetime.datetime(1858,11,17)).total_seconds()/86400
 def date_of(m):return (datetime.datetime(1858,11,17)+datetime.timedelta(days=float(m))).strftime('%Y-%m-%d')
 def start_of(t):
@@ -110,22 +123,52 @@ if a.c04 or a.bulletin:
     print('EOP: C04 to MJD %d (%s), Bulletin A %s: rapid to %d, predictions to %d (%s); FCN_T0 %s'%(c04_last,date_of(c04_last),issue,pr,last,date_of(last),fcn))
     print('EOP table: %d daily rows, MJD %d (%s) .. %d (%s), %.3f MB embedded'%(len(rows),rows[0][0],date_of(rows[0][0]),rows[-1][0],date_of(rows[-1][0]),len(json.dumps(rows,separators=(',',':')))/1e6))
 # ---------------- ESMGFZ loading ----------------
-files={k:getattr(a,k) for k in('ntal','ntol','hydl','slel') if getattr(a,k)}
-if files:
-    m=re.search(r'const NTD=(\{.*?\});\n',s,re.S);assert m,'NTD block not found';NT=json.loads(m.group(1));ends=[]
-    for k,f in files.items():
-        o=NT[k];old=np.frombuffer(base64.b64decode(o['b']),dtype='<f4').reshape(-1,3).copy()
+FS=('ntal','ntol','hydl','slel')
+files={k:getattr(a,k) for k in FS if getattr(a,k)};fcs={k:getattr(a,k+'_fc') for k in FS if getattr(a,k+'_fc')}
+if files or fcs:
+    m=re.search(r'const NTD=(\{.*?\});\n',s,re.S);assert m,'NTD block not found';NT=json.loads(m.group(1))
+    assert 'src:m<=s.fb' in s,'this ASTERID.html has no forecast support (source flags): use the version that labels analysis/forecast'
+    def read_csv(f,o):
         rows=list(csv.reader(open(f)));h=rows[0];cols=[i for i,c in enumerate(h) if c.startswith(('duEW','duNS','duV'))];assert len(cols)==3,'columns duEW, duNS, duV expected'
         t=np.array([mjd_of(r[0]) for r in rows[1:]]);v=np.array([[float(r[i]) for i in cols] for r in rows[1:]])
         idx=np.round((t-o['t0'])/o['dt']).astype(int);assert np.allclose(t,o['t0']+o['dt']*idx,atol=1e-6),'CSV times are not on the embedded grid'
-        ov=(idx>=0)&(idx<len(old));d=np.abs(old[idx[ov]]-v[ov]).max() if ov.any() else 0.
-        new=idx>=len(old);order=np.argsort(idx[new]);ii=idx[new][order];vv=v[new][order]
-        if len(ii):assert ii[0]==len(old) and np.all(np.diff(ii)==1),'%s: new samples are not contiguous with the embedded series (gap)'%k
-        arr=np.vstack([old,vv.astype('<f4')]) if len(ii) else old
-        o['n']=len(arr);o['b']=base64.b64encode(arr.astype('<f4').tobytes()).decode();ends.append(o['t0']+o['dt']*(o['n']-1))
-        print('%s: +%d samples, now to MJD %.3f (%s); max |embedded - new CSV| over %d overlapping samples = %.2e m%s'%(k.upper(),len(ii),ends[-1],date_of(ends[-1]),ov.sum(),d,'  <-- REVISED DATA: regenerate the audit reference rows' if d>1e-6 else ''))
+        od=np.argsort(idx);idx=idx[od];v=v[od];assert np.all(np.diff(idx)>0),'duplicate CSV times';return idx,v
+    for k in FS:
+        if k not in files and k not in fcs:continue
+        o=NT[k];arr=np.frombuffer(base64.b64decode(o['b']),dtype='<f4').reshape(-1,3).copy();n0=len(arr);t0=o['t0'];dt=o['dt']
+        fi=int(round((o['fc']-t0)/dt)) if 'fc' in o else None   # index of the first forecast sample
+        ae=(int(round((o['fb']-t0)/dt)) if o['fb']<o['fc'] else fi-1) if fi is not None else n0-1   # index of the last analysis sample
+        A=arr[:ae+1];F=arr[fi:] if fi is not None else arr[:0];msg=[]
+        if k in files:
+            idx,v=read_csv(files[k],o);ov=idx<=ae;d=np.abs(A[idx[ov]]-v[ov]).max() if ov.any() else 0.
+            new=idx>ae;ii=idx[new];vv=v[new]
+            if len(ii):assert ii[0]==ae+1 and np.all(np.diff(ii)==1),'%s: new analysis samples are not contiguous with the embedded analysis (gap)'%k
+            if fi is not None:   # how far off was the stored forecast where the analysis now covers it?
+                cv=(idx>=fi)&(idx<fi+len(F))
+                if cv.any():msg.append('stored forecast vs new analysis over %d samples: max |diff| = %.2e m'%(cv.sum(),np.abs(F[idx[cv]-fi]-v[cv]).max()))
+            A=np.vstack([A,vv.astype('<f4')]) if len(ii) else A;ae+=len(ii)
+            if fi is not None:   # forecast samples covered by the analysis are dropped
+                if ae+1>fi:F=F[ae+1-fi:];fi=ae+1
+                if len(F)==0:F=arr[:0];fi=None
+            msg.insert(0,'analysis +%d samples, max |embedded - new CSV| over %d overlapping samples = %.2e m%s'%(len(ii),ov.sum(),d,'  <-- REVISED DATA: regenerate the audit reference rows' if d>1e-6 else ''))
+        if k in fcs:
+            idx,v=read_csv(fcs[k],o);keep=idx>ae
+            assert keep.any(),'%s: the forecast CSV has no sample after the analysis end (%s)'%(k,date_of(t0+dt*ae))
+            ii=idx[keep];vv=v[keep];assert np.all(np.diff(ii)==1),'%s: forecast samples are not contiguous'%k
+            F=vv.astype('<f4');fi=int(ii[0]);msg.append('forecast %d samples (%d at or before the analysis end ignored)'%(len(ii),int((~keep).sum())))
+        nb=(fi-ae-1) if fi is not None else 0
+        B=np.column_stack([np.interp(np.arange(ae+1,fi),[ae,fi],[A[ae,q],F[0,q]]) for q in range(3)]).astype('<f4') if nb>0 else arr[:0]
+        full=np.vstack([A,B,F]).astype('<f4');n=len(full)
+        o2={'t0':t0,'dt':dt,'n':n}
+        if fi is not None:fc=t0+dt*fi;o2['fb']=fc if nb==0 else t0+dt*ae;o2['fc']=fc
+        o2['b']=base64.b64encode(full.tobytes()).decode();NT[k]=o2
+        print('%s: analysis to %s (%d samples)%s; %s; %s'%(k.upper(),date_of(t0+dt*ae),ae+1,', forecast %s..%s (%d samples), bridge %d'%(date_of(t0+dt*fi),date_of(t0+dt*(n-1)),len(F),nb) if fi is not None else ', no forecast','; '.join(msg),'now %d samples'%n))
     s=s[:m.start()]+'const NTD='+json.dumps(NT,separators=(',',':'))+';\n'+s[m.end():]
-    last_end=max(o['t0']+o['dt']*(o['n']-1) for o in NT.values())
-    s,n=re.subn(r'2024-01-01 to \d{4}-\d\d-\d\d, each interpolated','2024-01-01 to %s, each interpolated'%date_of(last_end),s);assert n==1
+    ael=[(o['fb'] if o['fb']<o['fc'] else o['fc']-o['dt']) if 'fc' in o else o['t0']+o['dt']*(o['n']-1) for o in NT.values()]
+    fo=[o for o in NT.values() if 'fc' in o];cap='analysis 2024-01-01 to %s'%date_of(min(ael))
+    if fo:cap+=', then forecast %s to %s'%(date_of(min(o['fc'] for o in fo)),date_of(max(o['t0']+o['dt']*(o['n']-1) for o in fo)))
+    s,n=re.subn(r'analysis 2024-01-01 to \d{4}-\d\d-\d\d(?:, then forecast \d{4}-\d\d-\d\d to \d{4}-\d\d-\d\d)?, each row labelled',cap+', each row labelled',s);assert n==1,'ESMGFZ caption not found'
+    print('ESMGFZ caption: '+cap)
 if a.dry_run:print('dry run: nothing written')
+elif a.split or slim:split_asterid.write(s,out)
 else:open(out,'w',encoding='utf-8').write(s);print('written',out)
