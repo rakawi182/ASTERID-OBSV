@@ -12,7 +12,7 @@
  */
 const APP_FILE = 'ASTERID.html';
 const APP_VERSION = '4';       // naikkan setiap kali ASTERID.html diperbarui
-const LIVE_VERSION = '202612171227';      // naikkan setiap kali data_live.js (EOP, ESMGFZ) diperbarui
+const LIVE_VERSION = '202612180852';      // naikkan setiap kali data_live.js (EOP, ESMGFZ) diperbarui
 const LIVE_FILE = 'data_live.js';
 const PREFIX = 'asterid-';          // hanya cache berawalan ini yang dikelola/dihapus oleh SW ini
 const CACHE = PREFIX + 'v1';
